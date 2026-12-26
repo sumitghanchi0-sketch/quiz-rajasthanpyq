@@ -1,18 +1,11 @@
 import type { Context } from '@netlify/functions';
 import { GoogleGenAI } from '@google/genai';
+import { verifyNetlifyAdmin } from './lib/auth';
 
 const MAX_COMBINED_BYTES = 4 * 1024 * 1024; // 4 MB
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const PRIMARY_MODEL = 'gemini-3.5-flash-lite';
 const FALLBACK_MODEL = 'gemini-helium';
-
-interface IdentityUser {
-  sub?: string;
-  email?: string;
-  app_metadata?: {
-    roles?: string[];
-  };
-}
 
 export interface ExtractedQuestionPayload {
   questionText: string;
@@ -210,19 +203,10 @@ export default async function handler(req: Request, context: Context): Promise<R
     });
   }
 
-  const clientContext = (context as unknown as { clientContext?: { user?: IdentityUser } }).clientContext;
-  const user = clientContext?.user;
-  if (!user) {
-    return new Response(JSON.stringify({ error: 'Authentication required' }), {
-      status: 401,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
-
-  const roles = Array.isArray(user.app_metadata?.roles) ? user.app_metadata.roles : [];
-  if (!roles.includes('admin')) {
-    return new Response(JSON.stringify({ error: 'Admin role required' }), {
-      status: 403,
+  const auth = await verifyNetlifyAdmin(req, context);
+  if (!auth.ok) {
+    return new Response(JSON.stringify({ error: auth.error }), {
+      status: auth.status,
       headers: { 'Content-Type': 'application/json' },
     });
   }

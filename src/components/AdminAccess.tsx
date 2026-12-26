@@ -44,10 +44,15 @@ export const AdminAccess: React.FC<AdminAccessProps> = ({ children }) => {
       } else if (res.status === 403) {
         setUser(currentUser);
         setAuthState('forbidden');
-        setStatusNote('Your account is signed in, but does not have the "admin" role.');
+        setStatusNote(
+          `Your account (${currentUser.email || 'user'}) is signed in, but does not have the "admin" role in Netlify Identity.`
+        );
       } else if (res.status === 401) {
-        setUser(null);
-        setAuthState('unauthenticated');
+        setUser(currentUser);
+        setAuthState('forbidden');
+        setStatusNote(
+          'Session token could not be verified. Please sign out and sign in again.'
+        );
       } else {
         // Local dev without Netlify Functions proxy: check client-side app_metadata.roles if present
         const roles = (currentUser.app_metadata as { roles?: string[] } | undefined)?.roles ?? [];
