@@ -12,14 +12,17 @@ import {
 import type { ExamPaper } from '../types/exam';
 import { SAMPLE_PAPERS } from '../data/samplePapers';
 
-// Preserves Firebase configuration via PUBLIC_ env vars (safe for client bundle)
+// Preserves Firebase configuration via PUBLIC_ env vars with existing project fallback
 const firebaseConfig = {
-  apiKey: import.meta.env.PUBLIC_FIREBASE_API_KEY || '',
-  authDomain: import.meta.env.PUBLIC_FIREBASE_AUTH_DOMAIN || '',
-  projectId: import.meta.env.PUBLIC_FIREBASE_PROJECT_ID || '',
-  storageBucket: import.meta.env.PUBLIC_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: import.meta.env.PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: import.meta.env.PUBLIC_FIREBASE_APP_ID || '',
+  apiKey: import.meta.env.PUBLIC_FIREBASE_API_KEY || 'AIzaSyB-hEbmgZlNDovsqmeJA-nYv1WF5Bhr14o',
+  authDomain:
+    import.meta.env.PUBLIC_FIREBASE_AUTH_DOMAIN || 'rpsc-rssb-old-paper.firebaseapp.com',
+  projectId: import.meta.env.PUBLIC_FIREBASE_PROJECT_ID || 'rpsc-rssb-old-paper',
+  storageBucket:
+    import.meta.env.PUBLIC_FIREBASE_STORAGE_BUCKET || 'rpsc-rssb-old-paper.firebasestorage.app',
+  messagingSenderId: import.meta.env.PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '795936480495',
+  appId:
+    import.meta.env.PUBLIC_FIREBASE_APP_ID || '1:795936480495:web:f34448a1407a59e5f48f1a',
 };
 
 const TESTS_COLLECTION = 'tests';
