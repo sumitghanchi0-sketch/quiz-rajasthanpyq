@@ -161,31 +161,29 @@ async function callGeminiWithFallback(
   parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>
 ): Promise<{ text: string; modelUsed: string }> {
   const ai = new GoogleGenAI({ apiKey });
+  const models = [PRIMARY_MODEL, FALLBACK_MODEL, 'gemini-2.5-flash'];
+  let lastErr: unknown;
 
-  try {
-    const response = await ai.models.generateContent({
-      model: PRIMARY_MODEL,
-      contents: [{ role: 'user', parts }],
-      config: {
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-      },
-    });
-    return { text: response.text ?? '', modelUsed: PRIMARY_MODEL };
-  } catch (primaryErr) {
-    const fallbackResponse = await ai.models.generateContent({
-      model: FALLBACK_MODEL,
-      contents: [{ role: 'user', parts }],
-      config: {
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-      },
-    });
-    if (!fallbackResponse.text) {
-      throw primaryErr;
+  for (const model of models) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [{ role: 'user', parts }],
+        config: {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+          maxOutputTokens: 65536,
+        },
+      });
+      if (response.text && response.text.trim().length > 0) {
+        return { text: response.text, modelUsed: model };
+      }
+    } catch (err) {
+      lastErr = err;
     }
-    return { text: fallbackResponse.text, modelUsed: FALLBACK_MODEL };
   }
+
+  throw lastErr instanceof Error ? lastErr : new Error('All Gemini models failed to respond.');
 }
 
 export default async function handler(req: Request, context: Context): Promise<Response> {

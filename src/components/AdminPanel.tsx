@@ -129,11 +129,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         body: formData,
       });
 
-      const data = (await res.json()) as {
+      const rawBody = await res.text();
+      let data: {
         questions?: Question[];
         modelUsed?: string;
         error?: string;
-      };
+      } = {};
+      try {
+        data = JSON.parse(rawBody);
+      } catch {
+        throw new Error(
+          `Server returned HTTP ${res.status}: ${rawBody.slice(0, 180) || 'Empty response'}`
+        );
+      }
 
       if (!res.ok || !data.questions) {
         throw new Error(data.error || `Extraction failed (HTTP ${res.status})`);
