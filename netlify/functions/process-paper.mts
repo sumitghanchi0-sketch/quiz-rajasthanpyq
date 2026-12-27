@@ -209,7 +209,9 @@ export default async function handler(req: Request, context: Context): Promise<R
     });
   }
 
-  const apiKey = process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+  const apiKey = (process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
   if (!apiKey) {
     return new Response(
       JSON.stringify({ error: 'Server Gemini API key is not configured.' }),
@@ -288,8 +290,13 @@ export default async function handler(req: Request, context: Context): Promise<R
     );
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : 'Unexpected server error';
+    const redacted = redactSecrets(rawMsg);
+    const isGemini401 = redacted.includes('"code":401') || redacted.includes('Unauthorized');
+    const friendlyError = isGemini401
+      ? 'Gemini API returned 401 Unauthorized. Please verify your VITE_GEMINI_API_KEY in Netlify Environment Variables (create a valid key at aistudio.google.com/apikey) and trigger a new deploy.'
+      : redacted;
     return new Response(
-      JSON.stringify({ error: redactSecrets(rawMsg) }),
+      JSON.stringify({ error: friendlyError }),
       { status: 500, headers: { 'Content-Type': 'application/json' } }
     );
   }
