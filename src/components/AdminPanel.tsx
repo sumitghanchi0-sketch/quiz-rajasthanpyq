@@ -96,7 +96,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     source: 'firestore',
   });
 
-  const handlePdfUpload = async (token: string) => {
+  const handlePdfUpload = async (getToken: () => Promise<string>) => {
     setFeedback(null);
     if (!pdfFile) {
       setFeedback({ type: 'error', text: 'Please select a Question Paper PDF.' });
@@ -114,6 +114,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     setUploadingPdf(true);
     try {
+      const freshToken = await getToken();
       const formData = new FormData();
       formData.append('examTitle', examTitle.trim() || settings.examName);
       formData.append('questionPaper', pdfFile);
@@ -124,7 +125,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       const res = await fetch('/.netlify/functions/process-paper', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${freshToken}`,
         },
         body: formData,
       });
@@ -265,7 +266,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   return (
     <AdminAccess>
-      {({ userEmail, token, onSignOut }) => (
+      {({ userEmail, getFreshToken, onSignOut }) => (
         <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
           {/* Admin Header */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
@@ -410,7 +411,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         <button
                           type="button"
                           disabled={uploadingPdf}
-                          onClick={() => handlePdfUpload(token)}
+                          onClick={() => handlePdfUpload(getFreshToken)}
                           className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
                         >
                           {uploadingPdf && <Loader2 className="h-4 w-4 animate-spin" />}

@@ -3,7 +3,12 @@ import netlifyIdentity, { type User } from 'netlify-identity-widget';
 import { ShieldCheck, LogIn, KeyRound, LogOut, AlertCircle, Loader2 } from 'lucide-react';
 
 interface AdminAccessProps {
-  children: (ctx: { userEmail: string; token: string; onSignOut: () => void }) => React.ReactNode;
+  children: (ctx: {
+    userEmail: string;
+    token: string;
+    getFreshToken: () => Promise<string>;
+    onSignOut: () => void;
+  }) => React.ReactNode;
 }
 
 type AuthState = 'checking' | 'unauthenticated' | 'forbidden' | 'authenticated';
@@ -13,6 +18,15 @@ export const AdminAccess: React.FC<AdminAccessProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string>('');
   const [statusNote, setStatusNote] = useState<string>('');
+
+  const fetchFreshJwt = useCallback(async (targetUser: User | null, forceRefresh = false): Promise<string> => {
+    if (!targetUser) return '';
+    const userWithJwt = targetUser as User & { jwt?: (force?: boolean) => Promise<string> };
+    if (userWithJwt.jwt) {
+      return await userWithJwt.jwt(forceRefresh);
+    }
+    return targetUser.token?.access_token || '';
+  }, []);
 
   const verifyAdminSession = useCallback(async (currentUser: User | null) => {
     if (!currentUser) {
@@ -24,10 +38,7 @@ export const AdminAccess: React.FC<AdminAccessProps> = ({ children }) => {
 
     setAuthState('checking');
     try {
-      const userWithJwt = currentUser as User & { jwt?: () => Promise<string> };
-      const jwt = userWithJwt.jwt
-        ? await userWithJwt.jwt()
-        : currentUser.token?.access_token || '';
+      const jwt = await fetchFreshJwt(currentUser, false);
       setToken(jwt);
 
       const res = await fetch('/.netlify/functions/admin-session', {
@@ -48,6 +59,21 @@ export const AdminAccess: React.FC<AdminAccessProps> = ({ children }) => {
           `Your account (${currentUser.email || 'user'}) is signed in, but does not have the "admin" role in Netlify Identity.`
         );
       } else if (res.status === 401) {
+        // Try once with force-refreshed token
+        const refreshed = await fetchFreshJwt(currentUser, true);
+        if (refreshed && refreshed !== jwt) {
+          setToken(refreshed);
+          const retryRes = await fetch('/.netlify/functions/admin-session', {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${refreshed}` },
+          });
+          if (retryRes.status === 204) {
+            setUser(currentUser);
+            setAuthState('authenticated');
+            setStatusNote('');
+            return;
+          }
+        }
         setUser(currentUser);
         setAuthState('forbidden');
         setStatusNote(
@@ -72,7 +98,7 @@ export const AdminAccess: React.FC<AdminAccessProps> = ({ children }) => {
       setAuthState('forbidden');
       setStatusNote('Admin verification endpoint unavailable in this environment.');
     }
-  }, []);
+  }, [fetchFreshJwt]);
 
   useEffect(() => {
     netlifyIdentity.init();
@@ -121,7 +147,16 @@ export const AdminAccess: React.FC<AdminAccessProps> = ({ children }) => {
   }
 
   if (authState === 'authenticated' && user) {
-    return <>{children({ userEmail: user.email || 'Admin', token, onSignOut: handleSignOut })}</>;
+    return (
+      <>
+        {children({
+          userEmail: user.email || 'Admin',
+          token,
+          getFreshToken: () => fetchFreshJwt(netlifyIdentity.currentUser() || user, true),
+          onSignOut: handleSignOut,
+        })}
+      </>
+    );
   }
 
   return (
