@@ -62,11 +62,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   // PDF + Answer Key Upload state
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [keyFile, setKeyFile] = useState<File | null>(null);
+  const [customGeminiKey, setCustomGeminiKey] = useState<string>(() => {
+    try {
+      return localStorage.getItem('quiz_raj_admin_gemini_key') || '';
+    } catch {
+      return '';
+    }
+  });
   const [uploadingPdf, setUploadingPdf] = useState(false);
 
   // Bulk JSON / CSV Import state
   const [bulkInput, setBulkInput] = useState('');
   const [importingBulk, setImportingBulk] = useState(false);
+  const [promptCopied, setPromptCopied] = useState(false);
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
@@ -122,11 +130,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         formData.append('answerKey', keyFile);
       }
 
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${freshToken}`,
+      };
+      if (customGeminiKey.trim()) {
+        headers['x-gemini-api-key'] = customGeminiKey.trim();
+      }
+
       const res = await fetch('/.netlify/functions/process-paper', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${freshToken}`,
-        },
+        headers,
         body: formData,
       });
 
@@ -403,6 +416,45 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           />
                         </div>
                       </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-slate-700">
+                          Gemini API Key (Optional Override — use if Netlify env key fails)
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            type="password"
+                            value={customGeminiKey}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setCustomGeminiKey(val);
+                              try {
+                                localStorage.setItem('quiz_raj_admin_gemini_key', val);
+                              } catch {
+                                // ignore
+                              }
+                            }}
+                            placeholder="AIzaSy... (leave blank to use Netlify server key)"
+                            className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono-score text-xs text-slate-900"
+                          />
+                          {customGeminiKey && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCustomGeminiKey('');
+                                try {
+                                  localStorage.removeItem('quiz_raj_admin_gemini_key');
+                                } catch {
+                                  // ignore
+                                }
+                              }}
+                              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <p className="text-xs text-slate-500">
                           Combined size limit: 4 MB. Extracts Hindi/bilingual MCQs, match tables,
@@ -421,6 +473,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </div>
                   ) : (
                     <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/60 p-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/70 p-3">
+                        <div className="text-xs text-blue-900">
+                          <strong>No API Key Needed:</strong> Copy this prompt, upload your PDF +
+                          Answer Key in <strong>gemini.google.com</strong> or{' '}
+                          <strong>ChatGPT</strong>, and paste the JSON result below.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const promptText = `Extract all MCQs from the attached Question Paper PDF and match answers from the Answer Key. Return ONLY a JSON array:\n[{"questionText":"Hindi/bilingual question","options":["Opt A","Opt B","Opt C","Opt D"],"correctIndex":0,"isDeleted":false,"subject":"Rajasthan GK","explanation":""}]\nRules: correctIndex is 0=A,1=B,2=C,3=D. For deleted (*) questions set isDeleted:true, correctIndex:-1. For Match-the-Following include "matchTable":{"leftHeader":"सूची-I","rightHeader":"सूची-II","rows":[{"left":"...","right":"..."}]}.`;
+                            navigator.clipboard?.writeText(promptText);
+                            setPromptCopied(true);
+                            window.setTimeout(() => setPromptCopied(false), 2500);
+                          }}
+                          className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                        >
+                          {promptCopied ? 'Copied Prompt!' : 'Copy AI Prompt'}
+                        </button>
+                      </div>
+
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700">
                           Paste JSON Array or CSV Rows (auto-detected)

@@ -209,12 +209,19 @@ export default async function handler(req: Request, context: Context): Promise<R
     });
   }
 
-  const apiKey = (process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || '')
+  const headerApiKey = (req.headers.get('x-gemini-api-key') || '')
     .trim()
     .replace(/^["']|["']$/g, '');
+  const envApiKey = (process.env.VITE_GEMINI_API_KEY || process.env.GEMINI_API_KEY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+  const apiKey = headerApiKey || envApiKey;
   if (!apiKey) {
     return new Response(
-      JSON.stringify({ error: 'Server Gemini API key is not configured.' }),
+      JSON.stringify({
+        error:
+          'Gemini API key is not configured. Add VITE_GEMINI_API_KEY on Netlify or enter your key in the Admin upload form.',
+      }),
       { status: 500, headers: { 'Content-Type': 'application/json' } }
     );
   }
