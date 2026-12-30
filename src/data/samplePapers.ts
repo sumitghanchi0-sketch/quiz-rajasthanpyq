@@ -1,6 +1,8 @@
 import type { ExamPaper } from '../types/exam';
+import { CET_2026_9KK_PAPER } from './cet2026_9kk';
 
 export const SAMPLE_PAPERS: ExamPaper[] = [
+  CET_2026_9KK_PAPER,
   {
     id: 'sample-rssb-cet-mock-1',
     title: 'RSSB CET Graduation Level — Full Mock Test 01',
