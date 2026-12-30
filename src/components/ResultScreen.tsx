@@ -9,10 +9,14 @@ import {
   Clock,
   RotateCcw,
   ArrowLeft,
+  Star,
+  AlertTriangle,
+  Languages,
 } from 'lucide-react';
-import type { EvaluatedStatus, ExamPaper, QuestionResponse } from '../types/exam';
+import type { EvaluatedStatus, ExamPaper, Question, QuestionResponse } from '../types/exam';
 import { OPTION_E_DEFAULT_LABEL, OPTION_LETTERS } from '../constants/exams';
 import { evaluateExam, formatDurationSeconds } from '../utils/scoring';
+import { formatBilingualText, type LanguageMode } from '../utils/bilingual';
 import { RichText } from './RichText';
 import { MatchTableView } from './MatchTableView';
 
@@ -20,6 +24,8 @@ interface ResultScreenProps {
   paper: ExamPaper;
   responses: Record<string, QuestionResponse>;
   timeTakenSeconds: number;
+  bookmarkedQuestionIds?: Set<string>;
+  onToggleBookmark?: (question: Question) => void;
   onRetake: () => void;
   onBackHome: () => void;
 }
@@ -30,10 +36,13 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
   paper,
   responses,
   timeTakenSeconds,
+  bookmarkedQuestionIds,
+  onToggleBookmark,
   onRetake,
   onBackHome,
 }) => {
   const [filter, setFilter] = useState<ReviewFilter>('all');
+  const [langMode, setLangMode] = useState<LanguageMode>('both');
 
   const result = useMemo(
     () => evaluateExam(paper, responses, timeTakenSeconds),
@@ -164,6 +173,27 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
           <span className="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-slate-700">
             Unattempted: <span className="font-mono-score">{result.skippedCount}</span>
           </span>
+          {paper.hasOptionE && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 ${
+                result.skippedCount > Math.floor(result.totalQuestions * 0.1)
+                  ? 'border-rose-300 bg-rose-50 text-rose-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              }`}
+            >
+              {result.skippedCount > Math.floor(result.totalQuestions * 0.1) ? (
+                <>
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  10% Rule Violated ({result.skippedCount}/{result.totalQuestions} empty)
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  10% Rule Passed ({result.skippedCount} empty)
+                </>
+              )}
+            </span>
+          )}
         </div>
 
         {/* Proportional Distribution Bar */}
@@ -204,7 +234,32 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
       {/* Filterable Solution Review */}
       <section className="space-y-4">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <h2 className="text-xl font-bold text-slate-900">Detailed Solution Review</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-xl font-bold text-slate-900">Detailed Solution Review</h2>
+            <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5">
+              <Languages className="mx-1.5 h-3.5 w-3.5 text-slate-500" />
+              {(
+                [
+                  { id: 'both', label: 'Both' },
+                  { id: 'hi', label: 'हिंदी' },
+                  { id: 'en', label: 'EN' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setLangMode(m.id)}
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                    langMode === m.id
+                      ? 'bg-blue-700 text-white'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {filterTabs.map((tab) => (
               <button
@@ -277,11 +332,31 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
                         Deleted (*) (+{marksAwarded.toFixed(2)})
                       </span>
                     )}
+                    {onToggleBookmark && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleBookmark(question)}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold ${
+                          bookmarkedQuestionIds?.has(question.id)
+                            ? 'border-amber-300 bg-amber-50 text-amber-800'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Star
+                          className={`h-3.5 w-3.5 ${
+                            bookmarkedQuestionIds?.has(question.id)
+                              ? 'fill-amber-500 text-amber-500'
+                              : ''
+                          }`}
+                        />
+                        {bookmarkedQuestionIds?.has(question.id) ? 'Saved' : 'Save'}
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 <div className="mt-4 text-[15px] leading-relaxed text-slate-900">
-                  <RichText text={question.questionText} />
+                  <RichText text={formatBilingualText(question.questionText, langMode)} />
                 </div>
 
                 {question.matchTable && <MatchTableView table={question.matchTable} />}
@@ -307,7 +382,7 @@ export const ResultScreen: React.FC<ResultScreenProps> = ({
                           {OPTION_LETTERS[optIdx]}.
                         </span>
                         <div className="flex-1">
-                          <RichText text={opt} />
+                          <RichText text={formatBilingualText(opt, langMode)} />
                           {isOfficial && (
                             <span className="ml-2 inline-block rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
                               Official Key

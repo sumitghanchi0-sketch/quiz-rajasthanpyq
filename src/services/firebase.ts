@@ -100,6 +100,116 @@ export function saveCustomExamName(board: 'RSSB' | 'RPSC', examName: string): vo
   }
 }
 
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function normalizeFirestorePaper(
+  id: string,
+  raw: Record<string, unknown>
+): ExamPaper {
+  const title = String(raw.title ?? 'Untitled Paper');
+  const board = raw.board === 'RPSC' ? 'RPSC' : 'RSSB';
+
+  const rawCategory = raw.category ?? raw.contentType;
+  const inferredCategory =
+    rawCategory === 'pyq' || rawCategory === 'mock'
+      ? rawCategory
+      : /20\d{2}|shift|sift|pyq|official/i.test(title)
+        ? 'pyq'
+        : 'mock';
+
+  const rawExamName = raw.examName ? String(raw.examName).trim() : '';
+  const inferredExamName =
+    rawExamName ||
+    (/cet.*(10\+2|12th|senior)/i.test(title)
+      ? 'CET Senior Secondary (12th)'
+      : /cet.*grad/i.test(title)
+        ? 'CET Graduation Level'
+        : board === 'RPSC'
+          ? 'RAS Pre'
+          : 'Patwari');
+
+  const rawQuestions = Array.isArray(raw.questions) ? raw.questions : [];
+  let detectedOptionEFromQuestions = false;
+
+  const questions = rawQuestions.map((item, idx) => {
+    const q = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const rawOpts = Array.isArray(q.options) ? q.options.map((o) => String(o ?? '')) : [];
+    if (rawOpts.length >= 5) detectedOptionEFromQuestions = true;
+    const options = rawOpts.slice(0, 4);
+    while (options.length < 4) options.push('');
+
+    const correctIndex = typeof q.correctIndex === 'number' ? q.correctIndex : 0;
+    const isDeleted = Boolean(q.isDeleted) || correctIndex === -1;
+
+    return {
+      id: String(q.id ?? (q.questionNumber ? `q-${q.questionNumber}` : `q-${idx + 1}`)),
+      questionText: String(q.questionText ?? q.text ?? ''),
+      options,
+      correctIndex: isDeleted ? -1 : correctIndex,
+      isDeleted,
+      subject: q.subject ? String(q.subject) : undefined,
+      explanation: q.explanation ? String(q.explanation) : undefined,
+      matchTable:
+        q.matchTable && typeof q.matchTable === 'object'
+          ? (q.matchTable as ExamPaper['questions'][number]['matchTable'])
+          : undefined,
+    };
+  });
+
+  const rawMarking = (
+    raw.marking && typeof raw.marking === 'object' ? raw.marking : {}
+  ) as Record<string, unknown>;
+
+  return {
+    id,
+    title,
+    category: inferredCategory,
+    board,
+    examName: inferredExamName,
+    year:
+      typeof raw.year === 'number'
+        ? raw.year
+        : typeof raw.examYear === 'number'
+          ? raw.examYear
+          : undefined,
+    shiftOrDate: raw.shiftOrDate
+      ? String(raw.shiftOrDate)
+      : raw.paperShift
+        ? String(raw.paperShift)
+        : undefined,
+    durationMinutes: Number(raw.durationMinutes ?? raw.timeMinutes ?? 180),
+    hasOptionE: Boolean(
+      raw.hasOptionE ?? raw.enableOptionE ?? detectedOptionEFromQuestions
+    ),
+    marking: {
+      positiveMarks: Number(rawMarking.positiveMarks ?? raw.marksPerCorrect ?? 2),
+      negativeMarkingEnabled: Boolean(
+        rawMarking.negativeMarkingEnabled ?? raw.negativeMarkingEnabled ?? true
+      ),
+      negativeMarks: Number(rawMarking.negativeMarks ?? raw.negativeMarks ?? 0.66),
+      deletedBonusEnabled: Boolean(rawMarking.deletedBonusEnabled ?? true),
+    },
+    questions,
+    source: 'firestore',
+    createdAt: raw.createdAt ? String(raw.createdAt) : undefined,
+    updatedAt: raw.updatedAt ? String(raw.updatedAt) : undefined,
+  };
+}
+
 export async function fetchFirestoreTests(): Promise<{
   papers: ExamPaper[];
   fromFirestore: boolean;
@@ -115,14 +225,9 @@ export async function fetchFirestoreTests(): Promise<{
 
   try {
     const snapshot = await getDocs(collection(db, TESTS_COLLECTION));
-    const firestorePapers: ExamPaper[] = snapshot.docs.map((d) => {
-      const data = d.data() as Omit<ExamPaper, 'id'>;
-      return {
-        ...data,
-        id: d.id,
-        source: 'firestore',
-      };
-    });
+    const firestorePapers: ExamPaper[] = snapshot.docs.map((d) =>
+      normalizeFirestorePaper(d.id, d.data() as Record<string, unknown>)
+    );
 
     if (firestorePapers.length === 0) {
       return {
@@ -131,8 +236,11 @@ export async function fetchFirestoreTests(): Promise<{
       };
     }
 
-    // Merge Firestore tests with sample papers (Firestore first)
-    const sampleFallback = getSamplePapersWithLocalEdits();
+    // Merge Firestore tests with sample papers (Firestore takes priority by id)
+    const firestoreIds = new Set(firestorePapers.map((p) => p.id));
+    const sampleFallback = getSamplePapersWithLocalEdits().filter(
+      (p) => !firestoreIds.has(p.id)
+    );
     return {
       papers: [...firestorePapers, ...sampleFallback],
       fromFirestore: true,
@@ -148,13 +256,13 @@ export async function fetchFirestoreTests(): Promise<{
 
 export async function publishTestToFirestore(paper: ExamPaper): Promise<ExamPaper> {
   const now = new Date().toISOString();
-  const payload: ExamPaper = {
+  const payload = stripUndefined<ExamPaper>({
     ...paper,
     id: paper.id || `test-${Date.now()}`,
     source: 'firestore',
     createdAt: paper.createdAt || now,
     updatedAt: now,
-  };
+  });
 
   const db = getDb();
   if (!db) {
@@ -178,10 +286,10 @@ export async function updateTestInFirestore(paper: ExamPaper): Promise<ExamPaper
     throw new Error('Firebase Firestore is not configured.');
   }
 
-  const updated: ExamPaper = {
+  const updated = stripUndefined<ExamPaper>({
     ...paper,
     updatedAt: new Date().toISOString(),
-  };
+  });
   await updateDoc(doc(db, TESTS_COLLECTION, paper.id), { ...updated });
   return updated;
 }

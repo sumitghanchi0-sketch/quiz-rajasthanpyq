@@ -43,6 +43,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [editingPaper, setEditingPaper] = useState<ExamPaper | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ExamPaper | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [manageFilter, setManageFilter] = useState<'all' | 'firestore' | 'pyq' | 'mock'>('all');
+  const [manageSearch, setManageSearch] = useState('');
 
   const [examTitle, setExamTitle] = useState('');
   const [settings, setSettings] = useState<PaperSettingsValues>({
@@ -494,9 +496,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       </div>
 
                       <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Paste JSON Array or CSV Rows (auto-detected)
-                        </label>
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-slate-700">
+                            Upload .json / .csv File OR Paste Below (auto-detected)
+                          </label>
+                          <input
+                            type="file"
+                            accept=".json,.csv,application/json,text/csv"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const text = await file.text();
+                              setBulkInput(text);
+                            }}
+                            className="text-xs text-slate-600 file:mr-2 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-50"
+                          />
+                        </div>
                         <textarea
                           rows={7}
                           value={bulkInput}
@@ -528,16 +543,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               {/* Existing Papers Management */}
               <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <h2 className="text-lg font-bold text-slate-900">
-                  Manage Papers ({papers.length})
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Edit any Firestore paper or built-in sample paper (sample edits are saved to your
-                  browser storage).
-                </p>
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      Manage Papers ({papers.length})
+                    </h2>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Edit any Firestore paper (old or new) or built-in sample paper.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={manageSearch}
+                      onChange={(e) => setManageSearch(e.target.value)}
+                      placeholder="Search paper title or exam..."
+                      className="w-48 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
+                    />
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'firestore', label: 'Firestore' },
+                          { id: 'pyq', label: 'PYQ' },
+                          { id: 'mock', label: 'Mock' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setManageFilter(tab.id)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold ${
+                            manageFilter === tab.id
+                              ? 'bg-blue-700 text-white'
+                              : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
 
                 <div className="mt-4 divide-y divide-slate-200">
-                  {papers.map((paper) => (
+                  {papers
+                    .filter((p) => {
+                      if (manageFilter === 'firestore' && p.source !== 'firestore') return false;
+                      if (manageFilter === 'pyq' && p.category !== 'pyq') return false;
+                      if (manageFilter === 'mock' && p.category !== 'mock') return false;
+                      const q = manageSearch.trim().toLowerCase();
+                      if (q) {
+                        return (
+                          p.title.toLowerCase().includes(q) ||
+                          p.examName.toLowerCase().includes(q) ||
+                          p.board.toLowerCase().includes(q)
+                        );
+                      }
+                      return true;
+                    })
+                    .map((paper) => (
                     <div
                       key={paper.id}
                       className="flex flex-col justify-between gap-3 py-4 sm:flex-row sm:items-center"

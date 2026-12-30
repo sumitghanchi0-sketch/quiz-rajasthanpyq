@@ -10,15 +10,20 @@ import {
   X,
   AlertTriangle,
   ShieldCheck,
+  Star,
+  Languages,
 } from 'lucide-react';
-import type { ExamPaper, PaletteStatus, QuestionResponse } from '../types/exam';
+import type { ExamPaper, PaletteStatus, Question, QuestionResponse } from '../types/exam';
 import { OPTION_E_DEFAULT_LABEL, OPTION_LETTERS } from '../constants/exams';
 import { formatDurationSeconds, getPaletteStatus } from '../utils/scoring';
+import { formatBilingualText, type LanguageMode } from '../utils/bilingual';
 import { RichText } from './RichText';
 import { MatchTableView } from './MatchTableView';
 
 interface MockTestRunnerProps {
   paper: ExamPaper;
+  bookmarkedQuestionIds?: Set<string>;
+  onToggleBookmark?: (question: Question) => void;
   onSubmit: (responses: Record<string, QuestionResponse>, timeTakenSeconds: number) => void;
   onExit: () => void;
 }
@@ -34,12 +39,15 @@ const PALETTE_STYLE: Record<PaletteStatus, string> = {
 
 export const MockTestRunner: React.FC<MockTestRunnerProps> = ({
   paper,
+  bookmarkedQuestionIds,
+  onToggleBookmark,
   onSubmit,
   onExit,
 }) => {
   const totalDurationSeconds = Math.max(60, paper.durationMinutes * 60);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(totalDurationSeconds);
+  const [langMode, setLangMode] = useState<LanguageMode>('both');
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
@@ -261,7 +269,36 @@ export const MockTestRunner: React.FC<MockTestRunnerProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Bilingual Language Switcher */}
+            <div
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+              role="group"
+              aria-label="Language mode"
+            >
+              <Languages className="mx-1.5 h-3.5 w-3.5 text-slate-500" />
+              {(
+                [
+                  { id: 'both', label: 'Both' },
+                  { id: 'hi', label: 'हिंदी' },
+                  { id: 'en', label: 'EN' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setLangMode(m.id)}
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    langMode === m.id
+                      ? 'bg-blue-700 text-white'
+                      : 'text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
             <div
               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono-score text-sm font-bold ${
                 isCriticalTime
@@ -318,17 +355,40 @@ export const MockTestRunner: React.FC<MockTestRunnerProps> = ({
                   </span>
                 )}
               </div>
-              <div className="font-mono-score text-xs text-slate-500">
-                +{paper.marking.positiveMarks} /{' '}
-                {paper.marking.negativeMarkingEnabled
-                  ? `-${paper.marking.negativeMarks}`
-                  : '0.00'}
+              <div className="flex items-center gap-3">
+                {onToggleBookmark && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleBookmark(currentQuestion)}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      bookmarkedQuestionIds?.has(currentQuestion.id)
+                        ? 'border-amber-300 bg-amber-50 text-amber-800'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                    title="Save question for revision"
+                  >
+                    <Star
+                      className={`h-3.5 w-3.5 ${
+                        bookmarkedQuestionIds?.has(currentQuestion.id)
+                          ? 'fill-amber-500 text-amber-500'
+                          : ''
+                      }`}
+                    />
+                    {bookmarkedQuestionIds?.has(currentQuestion.id) ? 'Saved' : 'Save'}
+                  </button>
+                )}
+                <div className="font-mono-score text-xs text-slate-500">
+                  +{paper.marking.positiveMarks} /{' '}
+                  {paper.marking.negativeMarkingEnabled
+                    ? `-${paper.marking.negativeMarks}`
+                    : '0.00'}
+                </div>
               </div>
             </div>
 
             {/* Stem & Match Table */}
             <div className="mt-5 text-base leading-relaxed text-slate-900 sm:text-[17px]">
-              <RichText text={currentQuestion.questionText} />
+              <RichText text={formatBilingualText(currentQuestion.questionText, langMode)} />
             </div>
 
             {currentQuestion.matchTable && (
@@ -360,7 +420,7 @@ export const MockTestRunner: React.FC<MockTestRunnerProps> = ({
                       {OPTION_LETTERS[optIdx]}
                     </span>
                     <span className="pt-0.5 text-sm leading-relaxed text-slate-800 sm:text-[15px]">
-                      <RichText text={opt} />
+                      <RichText text={formatBilingualText(opt, langMode)} />
                     </span>
                   </button>
                 );
@@ -532,6 +592,21 @@ export const MockTestRunner: React.FC<MockTestRunnerProps> = ({
                 </strong>
               </div>
             </div>
+
+            {paper.hasOptionE &&
+              counts.not_answered + counts.not_visited >
+                Math.floor(paper.questions.length * 0.1) && (
+                <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                  <div>
+                    <strong>10% Option-E Rule Warning:</strong> You have left{' '}
+                    <strong>{counts.not_answered + counts.not_visited}</strong> of{' '}
+                    <strong>{paper.questions.length}</strong> questions completely empty (&gt;10%).
+                    In official RPSC/RSSB exams, leaving more than 10% empty without marking Option
+                    E leads to disqualification.
+                  </div>
+                </div>
+              )}
 
             <div className="mt-6 flex items-center justify-end gap-3">
               <button

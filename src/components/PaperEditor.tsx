@@ -349,6 +349,7 @@ export const PaperEditor: React.FC<PaperEditorProps> = ({
     hasOptionE: initialPaper.hasOptionE,
   });
   const [questions, setQuestions] = useState<Question[]>(initialPaper.questions);
+  const [questionSearch, setQuestionSearch] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -463,21 +464,40 @@ export const PaperEditor: React.FC<PaperEditorProps> = ({
 
       {/* Questions List */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-slate-900">
             Questions ({questions.length})
           </h2>
-          <button
-            type="button"
-            onClick={addQuestion}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-          >
-            <Plus className="h-4 w-4" />
-            Add Question
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={questionSearch}
+              onChange={(e) => setQuestionSearch(e.target.value)}
+              placeholder="Jump to Q.# (e.g. 75) or search text..."
+              className="w-56 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400"
+            />
+            <button
+              type="button"
+              onClick={addQuestion}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+            >
+              <Plus className="h-4 w-4" />
+              Add Question
+            </button>
+          </div>
         </div>
 
-        {questions.map((q, qIdx) => (
+        {questions.map((q, qIdx) => {
+          const term = questionSearch.trim().toLowerCase();
+          if (term) {
+            const numStr = String(qIdx + 1);
+            const matchesNum = numStr === term.replace(/^#/, '');
+            const matchesText =
+              q.questionText.toLowerCase().includes(term) ||
+              (q.subject || '').toLowerCase().includes(term);
+            if (!matchesNum && !matchesText) return null;
+          }
+          return (
           <div
             key={q.id}
             className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
@@ -691,7 +711,8 @@ export const PaperEditor: React.FC<PaperEditorProps> = ({
               rows={2}
             />
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
